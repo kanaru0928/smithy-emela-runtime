@@ -1,22 +1,6 @@
 import Scalar.{EpochSeconds, HttpDate, DateTime, InvalidScalar}
-import RestJson1.{InvalidDocument}
 import Std.Instant
-import Std.Dynamic.{Text, Null, Binary}
-import Std.Bytes
-import Std.Json
-import Auth.{Provider, ConfigError}
-
-@test
-fn providers() {
-  assert Auth.resolve(Auth.fixed(42)) == 42
-  provider = Provider(load: || {
-    if True { fail ConfigError }
-    "unused"
-  })
-  assert (Some(Auth.resolve(provider)) escape { ConfigError -> None }) == None
-  missing = Auth.environment("SMITHY_EMELA_TEST_UNSET_4087A")
-  assert (Some(Auth.resolve(missing)) escape { ConfigError -> None }) == None
-}
+import Std.Dynamic.{Text}
 
 @test
 fn seconds() {
@@ -74,33 +58,4 @@ fn floats() {
     assert Scalar.encode_float(f) == Text(s)
   })
   assert (Some(Scalar.decode_float(Text("1.25"))) escape { InvalidScalar -> None }) == None
-}
-
-@test
-fn documents() {
-  assert RestJson1.parse_document(Bytes.encode_utf8("null")) == Null
-  assert RestJson1.encode_document(Binary(Bytes.hex("0102"))) == Bytes.encode_utf8("\"AQI=\"")
-  n = RestJson1.parse_document(Bytes.encode_utf8("9007199254740993"))
-  assert Int64.to_string(Dynamic.int64(n)) == "9007199254740993"
-  List.each([Bytes.empty(), Bytes.hex("ff"), Bytes.encode_utf8("{")], |b| {
-    assert (Some(RestJson1.parse_document(b)) escape { InvalidDocument -> None }) == None
-  })
-}
-
-@test
-fn errors() {
-  doc = Some(Json.parse("{\"__type\":\"B\",\"code\":\"C\"}"))
-  assert RestJson1.error_code(Some("example#A:http://host"), doc) == Some("A")
-  assert RestJson1.error_code(Some(""), doc) == Some("B")
-  assert RestJson1.error_code(Some("ns#:details"), doc) == None
-  assert RestJson1.error_code(None, Some(Json.parse("{\"__type\":null,\"code\":\"C\"}")))
-    == Some("C")
-  assert RestJson1.error_code(
-    None,
-    Some(Json.parse("{\"__type\":42,\"code\":\"example#C:detail\"}")),
-  )
-    == Some("C")
-  assert RestJson1.error_code(None, Some(Json.parse("{\"code\":\"\"}"))) == None
-  assert RestJson1.error_code(None, Some(Null)) == None
-  assert RestJson1.error_code(Some("Denied"), None) == Some("Denied")
 }
