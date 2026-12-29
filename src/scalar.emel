@@ -1,0 +1,121 @@
+import Std.Instant.{Instant}
+import Std.Dynamic.{Dynamic, Number, Text}
+import Std.Dynamic.Number
+
+pub error InvalidScalar
+pub enum TimestampFormat {
+  DateTime
+  HttpDate
+  EpochSeconds
+}
+
+pub fn encode_float(value: Float) -> Dynamic {
+  Number.from_float(value) match {
+    Some(n) -> Number(n)
+    None    -> Text(Float.to_string(value))
+  }
+}
+
+pub fn decode_float(value: Dynamic) -> Float fails InvalidScalar {
+  value match {
+    Number(n) -> {
+      f = Number.to_float(n)
+      if Number.from_float(f) == None { fail InvalidScalar }
+      f
+    }
+    Text(s) where s == "NaN" || s == "Infinity" || s == "-Infinity" -> Float.parse(s) escape {
+      _ -> fail InvalidScalar
+    }
+    _ -> fail InvalidScalar
+  }
+}
+
+# 十進数の指数をずらし、Float を経由せずにミリ秒の端数と範囲を検査する。
+fn epoch(value: String) {
+  n = Number.parse(value)
+  scaled = String.split(Number.to_string(n), "e") match {
+    [digits, power] -> {
+      exponent = Option.or_fail(Int.checked_add(Int.parse(power), 3), InvalidScalar)
+      "#{digits}e#{exponent}"
+    }
+    [digits] -> "#{digits}e3"
+    _        -> fail InvalidScalar
+  }
+  Instant.from_unix_milliseconds(Number.to_int64(Number.parse(scaled)))
+}
+
+fn months() {
+  ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+}
+
+fn http_date(value: Instant, iso: String) {
+  ms = Instant.to_unix_milliseconds(value)
+  if ms % Int64.from_int(1000) != Int64.from_int(0) { fail InvalidScalar }
+  day = Int64.from_int(86400000)
+  days = Int64.to_int(ms / day)
+  # 負の時刻の整数除算を日付の始まりに向けて補正する。
+  offset = if ms % day < Int64.from_int(0) { days - 1 } else { days }
+  weekdays = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"]
+  weekday = Option.or_fail(List.get(weekdays, (offset % 7 + 7) % 7), InvalidScalar)
+  date = String.chars(iso)
+  year = String.concat(List.take(date, 4))
+  month = String.concat(List.take(List.drop(date, 5), 2))
+  name = Option.or_fail(List.get(months(), Int.parse(month) - 1), InvalidScalar)
+  dom = String.concat(List.take(List.drop(date, 8), 2))
+  time = String.concat(List.take(List.drop(date, 11), 8))
+  "#{weekday}, #{dom} #{name} #{year} #{time} GMT"
+}
+
+pub fn format_timestamp(value: Instant, format: TimestampFormat) -> String fails InvalidScalar {
+  format match {
+    EpochSeconds -> {
+      ms = Int64.to_string(Instant.to_unix_milliseconds(value))
+      Number.to_string(Number.parse("#{ms}e-3")) escape { _ -> fail InvalidScalar }
+    }
+    _ -> {
+      iso = Instant.to_string(value)
+      if String.starts_with(iso, "+") || String.starts_with(iso, "-") { fail InvalidScalar }
+      format match {
+        HttpDate -> http_date(value, iso) escape { _ -> fail InvalidScalar }
+        _        -> iso
+      }
+    }
+  }
+}
+
+fn parse_date(value: String) {
+  String.split(value, " ") match {
+    [_, dom, month, year, time, "GMT"] -> {
+      index = Option.or_fail(List.find_index(months(), |m| m == month), InvalidScalar)
+      mm = if index < 9 { "0#{index + 1}" } else { Int.to_string(index + 1) }
+      instant = Instant.parse("#{year}-#{mm}-#{dom}T#{time}Z")
+      if format_timestamp(instant, HttpDate) != value { fail InvalidScalar }
+      instant
+    }
+    _ -> fail InvalidScalar
+  }
+}
+
+fn rfc3339(value: String) {
+  chars = String.chars(String.to_ascii_uppercase(value))
+  if List.get(chars, 10) != Some("T") { fail InvalidScalar }
+  suffix = List.drop(chars, 19)
+  zone = List.drop(
+    suffix,
+    Option.or_fail(List.find_index(suffix, |c| c == "Z" || c == "+" || c == "-"), InvalidScalar),
+  )
+  if zone != ["Z"] && (List.length(zone) != 6 || List.get(zone, 3) != Some(":")) {
+    fail InvalidScalar
+  }
+  fraction = List.take(suffix, List.length(suffix) - List.length(zone))
+  if List.any(List.drop(fraction, 4), |c| c != "0") { fail InvalidScalar }
+  Instant.parse(value)
+}
+
+pub fn parse_timestamp(value: String, format: TimestampFormat) -> Instant fails InvalidScalar {
+  (format match {
+    EpochSeconds -> epoch(value)
+    DateTime     -> rfc3339(value)
+    HttpDate     -> parse_date(value)
+  }) escape { _ -> fail InvalidScalar }
+}
