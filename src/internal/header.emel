@@ -1,0 +1,120 @@
+import Internal.Encoding
+import Scalar.{HttpDate}
+
+pub error InvalidHeader
+
+fn check_value(value: String) {
+  if String.contains(value, "\r") || String.contains(value, "\n") { fail InvalidHeader }
+}
+
+pub fn validate_header(name: String, value: String) -> () fails InvalidHeader {
+  if (
+    name == ""
+      || !List.all(
+        String.code_points(name),
+        |n| Encoding.alnum(n) || String.contains("!#$%&'*+-.^_`|~", Encoding.char(n)),
+      )
+  ) {
+    fail InvalidHeader
+  }
+  check_value(value)
+}
+
+pub fn header_values(headers: List[(String, String)], name: String) -> List[String]
+  fails InvalidHeader {
+  validate_header(name, "")
+  key = String.to_ascii_lowercase(name)
+  List.filter_map(headers, |(k, v)| {
+    if String.to_ascii_lowercase(k) == key {
+      check_value(v)
+      Some(v)
+    } else {
+      None
+    }
+  })
+}
+
+fn whitespace(c: String) { c == " " || c == "\t" }
+
+fn trim_left(chars: List[String]) -> List[String] {
+  chars match {
+    [c, ..rest] where whitespace(c) -> trim_left(rest)
+    _                               -> chars
+  }
+}
+
+fn trim(value: String) {
+  String.chars(value) |> trim_left |> List.reverse |> trim_left |> List.reverse |> String.concat
+}
+
+pub fn join_values(values: List[String]) -> String fails InvalidHeader {
+  List.map(values, |v| {
+    check_value(v)
+    if String.contains(v, ",") || String.contains(v, "\"") || trim(v) != v || v == "" {
+      escaped = String.split(v, "\\")
+        |> String.join("\\\\")
+        |> String.split("\"")
+        |> String.join("\\\"")
+      "\"#{escaped}\""
+    } else {
+      v
+    }
+  }) |> String.join(", ")
+}
+
+fn split(
+  chars: List[String],
+  quoted: Bool,
+  current: List[String],
+  values: List[String],
+) -> List[String] fails InvalidHeader {
+  chars match {
+    [] where quoted -> fail InvalidHeader
+    []              -> List.reverse([String.concat(List.reverse(trim_left(current))), ..values])
+    ["\\", c, ..rest] where quoted -> split(rest, True, [c, ..current], values)
+    ["\"", ..rest] where quoted -> {
+      trim_left(rest) match {
+        [] -> List.reverse([String.concat(List.reverse(current)), ..values])
+        [",", ..more] -> split(
+          trim_left(more),
+          False,
+          [],
+          [String.concat(List.reverse(current)), ..values],
+        )
+        _  -> fail InvalidHeader
+      }
+    }
+    ["\"", ..rest] where List.is_empty(current) -> split(rest, True, [], values)
+    ["\"", ..]      -> fail InvalidHeader
+    [",", ..rest] where !quoted -> split(
+      trim_left(rest),
+      False,
+      [],
+      [String.concat(List.reverse(trim_left(current))), ..values],
+    )
+    [c, ..rest]     -> split(rest, quoted, [c, ..current], values)
+  }
+}
+
+pub fn split_values(value: String) -> List[String] fails InvalidHeader {
+  check_value(value)
+  # 結合文字が区切り文字と同じ書記素になっても、カンマは独立して扱う。
+  chars = trim_left(List.map(String.code_points(value), Encoding.char))
+  if List.is_empty(chars) { [] } else { split(chars, False, [], []) }
+}
+
+fn dates(parts: List[String], acc: List[String]) -> List[String] fails InvalidHeader {
+  parts match {
+    [] -> List.reverse(acc)
+    [weekday, date, ..rest] -> {
+      value = trim("#{weekday},#{date}")
+      _ = Scalar.parse_timestamp(value, HttpDate) escape { _ -> fail InvalidHeader }
+      dates(rest, [value, ..acc])
+    }
+    _  -> fail InvalidHeader
+  }
+}
+
+pub fn split_dates(value: String) -> List[String] fails InvalidHeader {
+  dates(String.split(value, ","), [])
+}

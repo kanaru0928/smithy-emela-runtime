@@ -1,0 +1,8 @@
+[pome]
+name = "github.com/kanaru0928/smithy-emela-runtime"
+version = "0.1.0"
+emela = "0.29.2"
+
+[dependencies]
+"github.com/kanaru0928/cbor-emela" = "v0.1.0"
+"github.com/kanaru0928/xml-emela" = "v0.2.1"

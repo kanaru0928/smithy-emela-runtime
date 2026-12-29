@@ -1,0 +1,61 @@
+import Scalar.{EpochSeconds, HttpDate, DateTime, InvalidScalar}
+import Std.Instant
+import Std.Dynamic.{Text}
+
+@test
+fn seconds() {
+  List.each(
+    [
+      ("-0.001", "-1", "-0.001"),
+      ("1.2500", "1250", "1.25"),
+      ("125e-2", "1250", "1.25"),
+      ("0", "0", "0"),
+      ("9223372036854775.807", "9223372036854775807", "9223372036854775.807"),
+      ("-9223372036854775.808", "-9223372036854775808", "-9223372036854775.808"),
+    ],
+    |(s, ms, out)| {
+      t = Scalar.parse_timestamp(s, EpochSeconds)
+      assert Int64.to_string(Instant.to_unix_milliseconds(t)) == ms
+      assert Scalar.format_timestamp(t, EpochSeconds) == out
+    },
+  )
+  List.each(
+    ["0.0001", "1e-7", "9223372036854775.808", "-9223372036854775.809", "NaN", "1e300"],
+    |s| {
+      assert (Some(Scalar.parse_timestamp(s, EpochSeconds)) escape { InvalidScalar -> None })
+        == None
+    },
+  )
+}
+
+@test
+fn dates() {
+  t = Scalar.parse_timestamp("1994-11-06T17:49:37+09:00", DateTime)
+  assert Scalar.format_timestamp(t, HttpDate) == "Sun, 06 Nov 1994 08:49:37 GMT"
+  assert Scalar.parse_timestamp("Sun, 06 Nov 1994 08:49:37 GMT", HttpDate) == t
+  assert Scalar.format_timestamp(t, DateTime) == "1994-11-06T08:49:37.000Z"
+  sub = Scalar.parse_timestamp("1994-11-06T08:49:37.001Z", DateTime)
+  assert (Some(Scalar.format_timestamp(sub, HttpDate)) escape { InvalidScalar -> None }) == None
+  List.each(
+    [
+      "1994-11-06T08:49:37.0001Z",
+      "1994-11-06 08:49:37Z",
+      "1994-11-06T08:49:37+09",
+      "1994-11-31T00:00:00Z",
+    ],
+    |v| {
+      assert (Some(Scalar.parse_timestamp(v, DateTime)) escape { InvalidScalar -> None }) == None
+    },
+  )
+}
+
+@test
+fn floats() {
+  assert Scalar.decode_float(Scalar.encode_float(1.25)) == 1.25
+  List.each(["Infinity", "-Infinity", "NaN"], |s| {
+    f = Scalar.decode_float(Text(s))
+    assert Float.to_string(f) == s
+    assert Scalar.encode_float(f) == Text(s)
+  })
+  assert (Some(Scalar.decode_float(Text("1.25"))) escape { InvalidScalar -> None }) == None
+}

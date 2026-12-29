@@ -1,0 +1,63 @@
+import Internal.Encoding
+import Internal.Endpoint
+import Internal.Header
+import Std.Map.{Map}
+
+pub error InvalidEndpoint
+pub error InvalidLabel
+pub error InvalidHeader
+pub enum LabelKind {
+  Normal
+  Greedy
+}
+
+pub fn encode_label(value: String, kind: LabelKind) -> String fails InvalidLabel {
+  greedy = kind match {
+    Normal -> False
+    Greedy -> True
+  }
+  parts = if greedy { String.split(value, "/") } else { [value] }
+  if value == "" || List.any(parts, |p| p == "." || p == "..") { fail InvalidLabel }
+  Encoding.encode(value, greedy)
+}
+
+pub fn encode_query(
+  fixed: String,
+  explicit: List[(String, List[String])],
+  extra: Map[String, List[String]],
+) -> String {
+  prefix = if fixed == "" { [] } else { [fixed] }
+  keys = List.flat_map(prefix, |s| List.map(String.split(s, "&"), Encoding.fixed_key))
+  reserved = List.append(keys, List.map(explicit, |(name, _)| name))
+  dynamic = List.filter(Map.to_list(extra), |(name, _)| !List.any(reserved, |key| key == name))
+  pairs = List.flat_map(List.append(explicit, dynamic), |(name, values)| {
+    key = Encoding.encode(name, False)
+    List.map(values, |v| "#{key}=#{Encoding.encode(v, False)}")
+  })
+  String.join(List.append(prefix, pairs), "&")
+}
+
+pub fn join_endpoint(endpoint: String, path: String) -> String fails InvalidEndpoint {
+  Option.or_fail(Endpoint.join(endpoint, path), InvalidEndpoint)
+}
+
+pub fn validate_header(name: String, value: String) -> () fails InvalidHeader {
+  Header.validate_header(name, value) escape { _ -> fail InvalidHeader }
+}
+
+pub fn header_values(headers: List[(String, String)], name: String) -> List[String]
+  fails InvalidHeader {
+  Header.header_values(headers, name) escape { _ -> fail InvalidHeader }
+}
+
+pub fn join_values(values: List[String]) -> String fails InvalidHeader {
+  Header.join_values(values) escape { _ -> fail InvalidHeader }
+}
+
+pub fn split_values(value: String) -> List[String] fails InvalidHeader {
+  Header.split_values(value) escape { _ -> fail InvalidHeader }
+}
+
+pub fn split_dates(value: String) -> List[String] fails InvalidHeader {
+  Header.split_dates(value) escape { _ -> fail InvalidHeader }
+}

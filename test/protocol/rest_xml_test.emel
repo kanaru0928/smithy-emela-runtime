@@ -1,0 +1,44 @@
+import XmlEmela.{Limits, ResolvedText}
+import Protocol.RestXml
+
+fn xml(source: String) {
+  XmlEmela.parse_resolved(source, Limits(16777216, 128))
+}
+
+@test
+fn children_by_expanded_name() {
+  root = xml(
+    "<r xmlns:a='urn:x' xmlns:b='urn:x'><a:I>1</a:I><I>2</I><b:I>3</b:I><Other><a:I/></Other></r>",
+  )
+  assert List.length(RestXml.children(root, "I", None)) == 3
+  assert List.length(RestXml.children(root, "I", Some(""))) == 1
+  namespaced = RestXml.children(root, "I", Some("urn:x"))
+  assert List.map(
+    namespaced,
+    |item| item.children match {
+      [ResolvedText(value)] -> value
+      _                     -> panic("expected text")
+    },
+  )
+    == ["1", "3"]
+}
+
+@test
+fn rest_error_envelopes() {
+  bare = xml("<Error><Code>Go<!-- split --><![CDATA[ne]]></Code></Error>")
+  assert Option.and_then(RestXml.error_element(bare, True), RestXml.error_code) == Some("Gone")
+  assert Option.and_then(RestXml.error_element(bare, False), RestXml.error_code) == None
+  List.each(
+    [
+      "<Code/>",
+      "<Code>A</Code><Code>B</Code>",
+      "<Detail><Code>A</Code></Detail>",
+      "<Code>A<B/></Code>",
+    ],
+    |content| {
+      assert RestXml.error_code(xml("<Error>#{content}</Error>")) == None
+    },
+  )
+  multiple = xml("<ErrorResponse><Error/><Error/></ErrorResponse>")
+  assert Option.is_none(RestXml.error_element(multiple, False))
+}

@@ -1,0 +1,98 @@
+import Http.{Normal, Greedy, InvalidHeader, InvalidLabel, InvalidEndpoint}
+import Std.Map
+
+@test
+fn labels() {
+  List.each([Normal, Greedy], |kind| {
+    assert Http.encode_label("AZaz09-._~", kind) == "AZaz09-._~"
+    assert Http.encode_label("猫+?#", kind) == "%E7%8C%AB%2B%3F%23"
+    assert Http.encode_label("%2F", kind) == "%252F"
+    List.each(["", ".", ".."], |s| {
+      assert (Some(Http.encode_label(s, kind)) escape { InvalidLabel -> None }) == None
+    })
+  })
+  assert Http.encode_label("a/b c", Normal) == "a%2Fb%20c"
+  assert Http.encode_label("a/b c", Greedy) == "a/b%20c"
+  assert Http.encode_label("a//b", Greedy) == "a//b"
+  assert Http.encode_label("a//b", Normal) == "a%2F%2Fb"
+  assert Http.encode_label("a/../b", Normal) == "a%2F..%2Fb"
+  assert (Some(Http.encode_label("a/../b", Greedy)) escape { InvalidLabel -> None }) == None
+}
+
+@test
+fn endpoints() {
+  path = "/users/a%2Fb"
+  assert Http.join_endpoint("http://[::ffff:192.0.2.1]", "/") == "http://[::ffff:192.0.2.1]/"
+  assert Http.join_endpoint("https://example.test", path) == "https://example.test/users/a%2Fb"
+  assert Http.join_endpoint("http://localhost:8080/api/", path)
+    == "http://localhost:8080/api/users/a%2Fb"
+  assert Http.join_endpoint("https://example.test/a//b%20c", path)
+    == "https://example.test/a//b%20c/users/a%2Fb"
+  assert Http.join_endpoint("http://[::1]:80///", "//x") == "http://[::1]:80//x"
+  List.each(
+    [
+      "/api",
+      "ftp://example.test",
+      "https:///api",
+      "https://u@example.test",
+      "https://example.test/?",
+      "https://example.test/#",
+      "http://x:65536",
+      "http://x:",
+      "http://x:-1",
+      "http://x/%xx",
+      "http://x/%",
+      "http://a b",
+      "http://[a:b]",
+      "http://[::ffff:256.0.2.1]",
+    ],
+    |s| {
+      assert (Some(Http.join_endpoint(s, path)) escape { InvalidEndpoint -> None }) == None
+    },
+  )
+}
+
+@test
+fn queries() {
+  extra = Map.from_list(
+    [("z", ["1"]), ("view", ["other"]), ("tag", ["other"]), ("a", [""]), ("cursor", ["ignored"])],
+  )
+  assert Http.encode_query(
+    "view=full",
+    [("tag", ["a b", "x/y"]), ("limit", ["2"]), ("cursor", [])],
+    extra,
+  )
+    == "view=full&tag=a%20b&tag=x%2Fy&limit=2&a=&z=1"
+  assert Http.encode_query(
+    "a+b&%63=x",
+    [("cursor", ["a+b="])],
+    Map.from_list([("a b", ["1"]), ("a+b", ["2"]), ("c", ["3"])]),
+  )
+    == "a+b&%63=x&cursor=a%2Bb%3D&a%20b=1"
+}
+
+@test
+fn headers() {
+  assert Http.header_values([("ETag", "a"), ("other", "x"), ("etag", "b")], "ETAG") == ["a", "b"]
+  assert Http.header_values([], "x") == []
+  values = ["a", "b,c", "d\\\"e", " f "]
+  assert Http.join_values(values) == "a, \"b,c\", \"d\\\\\\\"e\", \" f \""
+  assert Http.split_values(" a\t, \"b,c\", \"d\\\\\\\"e\", \" f \" ") == values
+  List.each([("", "x"), ("bad key", ""), ("a:b", ""), ("x", "\r"), ("x", "\n")], |(k, v)| {
+    assert (Some(Http.validate_header(k, v)) escape { InvalidHeader -> None }) == None
+  })
+  List.each(["\"abc", "\"abc\\", "a,\nb"], |v| {
+    assert (Some(Http.split_values(v)) escape { InvalidHeader -> None }) == None
+  })
+  assert Http.split_values("") == []
+  assert Http.split_values("a,́b") == ["a", "́b"]
+}
+
+@test
+fn date_headers() {
+  first = "Sun, 06 Nov 1994 08:49:37 GMT"
+  second = "Wed, 31 Dec 1969 23:59:59 GMT"
+  assert Http.split_dates("#{first}, #{second}") == [first, second]
+  assert (Some(Http.split_dates("Thu, 31 Dec 1969 23:59:59 GMT")) escape { InvalidHeader -> None })
+    == None
+}

@@ -1,0 +1,36 @@
+import Internal.Xml
+import XmlEmela.{ResolvedElement}
+import Http
+import Std.Bytes.{Bytes}
+import Std.Map
+
+pub fn encode_form(action: String, version: String, fields: List[(String, String)]) -> Bytes {
+  pairs = [("Action", action), ("Version", version), ..fields]
+  Http.encode_query("", List.map(pairs, |(key, value)| (key, [value])), Map.empty())
+    |> Bytes.encode_utf8
+}
+
+pub enum Style {
+  Aws
+  Ec2
+}
+
+pub error InvalidEnvelope
+
+pub fn result(style: Style, operation: String, root: ResolvedElement) -> ResolvedElement
+  fails InvalidEnvelope {
+  if root.name.local != "#{operation}Response" { fail InvalidEnvelope }
+  style match {
+    Aws -> Option.or_fail(Xml.single_child(root, "#{operation}Result"), InvalidEnvelope)
+    Ec2 -> root
+  }
+}
+
+pub fn error_element(style: Style, root: ResolvedElement) -> Option[ResolvedElement] {
+  style match {
+    Aws -> Xml.wrapped_error(root)
+    Ec2 where root.name.local == "Response" -> Xml.single_child(root, "Errors")
+      |> Option.and_then(|errors| Xml.single_child(errors, "Error"))
+    Ec2 -> None
+  }
+}

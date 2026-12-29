@@ -1,0 +1,92 @@
+import Internal.Encoding
+
+fn valid_port(port: String) {
+  n = Int.parse(port) escape { _ -> -1 }
+  n >= 0 && n <= 65535 && List.all(String.code_points(port), |c| c >= 48 && c <= 57)
+}
+
+fn valid_ipv4(value: String) {
+  parts = String.split(value, ".")
+  List.length(parts) == 4
+    && List.all(parts, |part| {
+      n = Int.parse(part) escape { _ -> -1 }
+      n >= 0 && n <= 255 && Int.to_string(n) == part
+    })
+}
+
+fn valid_ipv6(host: String) {
+  # IPv4 形式の末尾は 16 ビットのグループ 2 個分を占める。
+  parts = String.split(host, ":")
+  last = Option.or(List.last(parts), "")
+  host = if String.contains(last, ".") && valid_ipv4(last) {
+    prefix = String.join(List.take(parts, List.length(parts) - 1), ":")
+    "#{prefix}:0:0"
+  } else {
+    host
+  }
+  halves = String.split(host, "::")
+  groups = List.flat_map(halves, |part| if part == "" { [] } else { String.split(part, ":") })
+  count = List.length(groups)
+  size_ok = (List.length(halves) == 2 && count < 8) || (List.length(halves) == 1 && count == 8)
+  size_ok
+    && List.all(groups, |g| {
+      g != ""
+        && String.length(g) <= 4
+        && List.all(String.chars(g), |c| String.contains("0123456789abcdefABCDEF", c))
+    })
+}
+
+fn valid_authority(value: String) {
+  if String.starts_with(value, "[") {
+    String.split(value, "]") match {
+      [literal, suffix] -> {
+        host = String.concat(List.tail(String.chars(literal)))
+        valid_ipv6(host)
+          && (
+            suffix == ""
+              || (String.starts_with(suffix, ":")
+                && valid_port(String.concat(List.tail(String.chars(suffix)))))
+          )
+      }
+      _ -> False
+    }
+  } else {
+    String.split(value, ":") match {
+      [host]       -> host != "" && Encoding.valid_component(host, "")
+      [host, port] -> host != "" && Encoding.valid_component(host, "") && valid_port(port)
+      _            -> False
+    }
+  }
+}
+
+fn strip_slashes(chars: List[String]) -> List[String] {
+  chars match {
+    ["/", ..rest] -> strip_slashes(rest)
+    _             -> chars
+  }
+}
+
+fn valid_endpoint(endpoint: String) {
+  String.split(endpoint, "/") match {
+    [scheme, "", authority, ..parts] -> {
+      protocol = String.to_ascii_lowercase(scheme)
+      (protocol == "http:" || protocol == "https:")
+        && valid_authority(authority)
+        && List.all(parts, |part| Encoding.valid_component(part, ":@"))
+    }
+    _ -> False
+  }
+}
+
+pub fn join(endpoint: String, path: String) -> Option[String] {
+  if (
+    !String.starts_with(path, "/")
+      || !Encoding.valid_component(path, "/:@")
+      || !valid_endpoint(endpoint)
+  ) {
+    None
+  } else {
+    base = String.chars(endpoint) |> List.reverse |> strip_slashes |> List.reverse |> String.concat
+    Some("#{base}#{path}")
+  }
+}

@@ -1,0 +1,13 @@
+import Auth.{Provider, ConfigError}
+
+@test
+fn providers() {
+  assert Auth.resolve(Auth.fixed(42)) == 42
+  provider = Provider(load: || {
+    if True { fail ConfigError }
+    "unused"
+  })
+  assert (Some(Auth.resolve(provider)) escape { ConfigError -> None }) == None
+  missing = Auth.environment("SMITHY_EMELA_TEST_UNSET_4087A")
+  assert (Some(Auth.resolve(missing)) escape { ConfigError -> None }) == None
+}

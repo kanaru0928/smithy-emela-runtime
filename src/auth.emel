@@ -1,0 +1,25 @@
+import Std.Env.{Env, SystemEnv}
+
+pub error ConfigError
+pub type Provider[T](load: fn() -> T fails ConfigError uses { ProcessHost, Async })
+
+pub fn fixed[T](value: T) -> Provider[T] {
+  Provider(load: || value)
+}
+
+pub fn environment(name: String) -> Provider[String] {
+  Provider(load: || {
+    with SystemEnv {
+      env <- Env
+      env.get(name) match {
+        None        -> fail ConfigError
+        Some("")    -> fail ConfigError
+        Some(value) -> value
+      }
+    }
+  })
+}
+
+pub fn resolve[T](provider: Provider[T]) -> T fails ConfigError uses { ProcessHost, Async } {
+  provider.load()
+}

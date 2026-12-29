@@ -1,0 +1,18 @@
+pub enum Version {
+  Json10
+  Json11
+}
+
+pub fn headers(
+  version: Version,
+  service: String,
+  operation: String,
+  query_compatible: Bool,
+) -> List[(String, String)] {
+  media = version match {
+    Json10 -> "application/x-amz-json-1.0"
+    Json11 -> "application/x-amz-json-1.1"
+  }
+  extra = if query_compatible { [("X-Amzn-Query-Mode", "true")] } else { [] }
+  [("Content-Type", media), ("X-Amz-Target", "#{service}.#{operation}"), ..extra]
+}

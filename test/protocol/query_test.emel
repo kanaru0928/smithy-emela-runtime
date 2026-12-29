@@ -1,0 +1,112 @@
+import XmlEmela.{Limits, ResolvedText}
+import Std.Bytes
+import Protocol.RestXml
+import Protocol.Query.{Aws, Ec2, InvalidEnvelope}
+
+fn xml(source: String) {
+  XmlEmela.parse_resolved(source, Limits(16777216, 128))
+}
+
+@test
+fn form_fields() {
+  body = Query.encode_form(
+    "Find",
+    "2020-01-01",
+    [("L.member.1", "a +b"), ("L.member.2", "本"), ("a&b", "="), ("Empty", "")],
+  )
+  assert Bytes.decode_utf8(body)
+    == Some(
+      "Action=Find&Version=2020-01-01&L.member.1=a%20%2Bb&L.member.2=%E6%9C%AC&a%26b=%3D&Empty=",
+    )
+  assert Bytes.decode_utf8(Query.encode_form("List", "1", [])) == Some("Action=List&Version=1")
+}
+
+# Smithy 1.75.1 QueryLists / Ec2Lists
+@test
+fn query_list_forms() {
+  assert Query.encode_form(
+    "QueryLists",
+    "2020-01-08",
+    [
+      ("ListArg.member.1", "foo"),
+      ("ListArg.member.2", "bar"),
+      ("ListArg.member.3", "baz"),
+      ("ComplexListArg.member.1.hi", "hello"),
+      ("ComplexListArg.member.2.hi", "hola"),
+    ],
+  )
+    == Bytes.encode_utf8(
+      "Action=QueryLists&Version=2020-01-08&ListArg.member.1=foo&ListArg.member.2=bar&ListArg.member.3=baz&ComplexListArg.member.1.hi=hello&ComplexListArg.member.2.hi=hola",
+    )
+  assert Query.encode_form(
+    "QueryLists",
+    "2020-01-08",
+    [
+      ("ListArg.1", "foo"),
+      ("ListArg.2", "bar"),
+      ("ListArg.3", "baz"),
+      ("ComplexListArg.1.Hi", "hello"),
+      ("ComplexListArg.2.Hi", "hola"),
+    ],
+  )
+    == Bytes.encode_utf8(
+      "Action=QueryLists&Version=2020-01-08&ListArg.1=foo&ListArg.2=bar&ListArg.3=baz&ComplexListArg.1.Hi=hello&ComplexListArg.2.Hi=hola",
+    )
+}
+
+@test
+fn query_results() {
+  aws = xml(
+    "<GreetingWithErrorsResponse xmlns='https://example.com/'><GreetingWithErrorsResult><greeting>Hello</greeting></GreetingWithErrorsResult><ResponseMetadata/></GreetingWithErrorsResponse>",
+  )
+  ec2 = xml(
+    "<GreetingWithErrorsResponse xmlns='https://example.com/'><greeting>Hello</greeting><requestId>requestid</requestId></GreetingWithErrorsResponse>",
+  )
+  List.each([(Aws, aws), (Ec2, ec2)], |(style, root)| {
+    result = Query.result(style, "GreetingWithErrors", root)
+    RestXml.children(result, "greeting", Some("https://example.com/")) match {
+      [greeting] -> greeting.children match {
+        [ResolvedText(text)] -> assert text == "Hello"
+        _                    -> panic("missing text")
+      }
+      _ -> panic("missing greeting")
+    }
+  })
+  List.each(
+    ["<Other/>", "<OpResponse/>", "<OpResponse><OpResult/><OpResult/></OpResponse>"],
+    |source| {
+      assert (Query.result(Aws, "Op", xml(source)).name.local escape { InvalidEnvelope -> "" })
+        == ""
+    },
+  )
+  assert (Query.result(Ec2, "Other", ec2).name.local escape { InvalidEnvelope -> "" }) == ""
+}
+
+@test
+fn query_error_envelopes() {
+  aws = xml(
+    "<ErrorResponse><Error><Type>Sender</Type><Code>InvalidGreeting</Code><Message>Hi</Message></Error><RequestId>foo-id</RequestId></ErrorResponse>",
+  )
+  ec2 = xml(
+    "<Response><Errors><Error><Code>InvalidGreeting</Code><Message>Hi</Message></Error></Errors><RequestID>foo-id</RequestID></Response>",
+  )
+  assert Option.and_then(RestXml.error_element(aws, False), RestXml.error_code)
+    == Some("InvalidGreeting")
+  assert Option.is_none(RestXml.error_element(aws, True))
+  assert Option.and_then(Query.error_element(Aws, aws), RestXml.error_code)
+    == Some("InvalidGreeting")
+  assert Option.and_then(Query.error_element(Ec2, ec2), RestXml.error_code)
+    == Some("InvalidGreeting")
+  assert Option.is_none(Query.error_element(Ec2, aws))
+  assert Option.is_none(Query.error_element(Aws, ec2))
+}
+
+@test
+fn ambiguous_error_envelopes() {
+  List.each(["<Errors/><Errors><Error/></Errors>", "<Errors><Error/><Error/></Errors>"], |body| {
+    assert Option.is_none(Query.error_element(Ec2, xml("<Response>#{body}</Response>")))
+  })
+  assert Option.is_none(
+    Query.error_element(Aws, xml("<ErrorResponse><Error/><Error/></ErrorResponse>")),
+  )
+}

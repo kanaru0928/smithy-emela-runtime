@@ -1,0 +1,36 @@
+import Protocol.AwsJson.{Json10, Json11}
+import Protocol.RestJson1
+import Std.Bytes
+import Std.Dynamic.{Fields}
+import Std.Map
+
+@test
+fn aws_json_versions() {
+  assert AwsJson.headers(Json10, "JsonRpc10", "NoInputAndNoOutput", False)
+    == [
+      ("Content-Type", "application/x-amz-json-1.0"),
+      ("X-Amz-Target", "JsonRpc10.NoInputAndNoOutput"),
+    ]
+  assert AwsJson.headers(Json11, "JsonProtocol", "EmptyOperation", False)
+    == [
+      ("Content-Type", "application/x-amz-json-1.1"),
+      ("X-Amz-Target", "JsonProtocol.EmptyOperation"),
+    ]
+  assert RestJson1.encode_document(Fields(Map.empty())) == Bytes.encode_utf8("{}")
+  assert AwsJson.headers(Json11, "Catalog", "ListItems", True)
+    == [
+      ("Content-Type", "application/x-amz-json-1.1"),
+      ("X-Amz-Target", "Catalog.ListItems"),
+      ("X-Amzn-Query-Mode", "true"),
+    ]
+}
+
+@test
+fn aws_json_error_names() {
+  full = RestJson1.parse_document(
+    Bytes.encode_utf8("{\"__type\":\"aws.protocoltests.json10#InvalidGreeting\"}"),
+  )
+  short = RestJson1.parse_document(Bytes.encode_utf8("{\"__type\":\"InvalidGreeting\"}"))
+  assert RestJson1.error_code(None, Some(full)) == Some("InvalidGreeting")
+  assert RestJson1.error_code(None, Some(short)) == Some("InvalidGreeting")
+}
