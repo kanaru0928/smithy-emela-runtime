@@ -1,0 +1,9 @@
+pub enum ClientErrorKind {
+  Input
+  Auth
+  Transport
+  Decode(status: Int)
+  UnknownServiceError(status: Int, code: Option[String])
+}
+
+pub error ClientError(operation: String, kind: ClientErrorKind)

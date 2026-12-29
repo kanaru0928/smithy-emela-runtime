@@ -1,0 +1,47 @@
+import Lib.{ClientError, UnknownServiceError, Decode}
+
+error UserNotFound
+error OrderNotFound
+
+effect Users {
+  fn get_user() -> String fails UserNotFound | ClientError
+}
+
+effect Orders {
+  fn get_order() -> String fails OrderNotFound | ClientError
+}
+
+handler MockUsers: Users {
+  fn get_user() {
+    fail ClientError(operation: "GetUser", kind: Decode(status: 200))
+  }
+}
+
+handler MockOrders: Orders {
+  fn get_order() {
+    fail ClientError(
+      operation: "GetOrder",
+      kind: UnknownServiceError(status: 400, code: Some("NewError")),
+    )
+  }
+}
+
+fn call(user: Bool) {
+  with MockUsers, MockOrders {
+    users <- Users
+    orders <- Orders
+    (if user { users.get_user() } else { orders.get_order() }) escape {
+      ClientError(operation:, kind:) -> kind match {
+        Decode(status:)                                -> "#{operation} decode #{status}"
+        UnknownServiceError(status:, code: Some(name)) -> "#{operation} #{status} #{name}"
+        _                                              -> "unexpected"
+      }
+    }
+  }
+}
+
+@test
+fn shared_client_error() {
+  assert call(True) == "GetUser decode 200"
+  assert call(False) == "GetOrder 400 NewError"
+}
