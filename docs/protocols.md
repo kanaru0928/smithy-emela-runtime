@@ -3,7 +3,8 @@
 [接続契約](integration.md) の生成側が呼ぶ公開シグネチャを示す。
 `Bytes`、`Instant`、`Dynamic` はそれぞれ `Std.Bytes`、`Std.Instant`、`Std.Dynamic` から import する。
 `ResolvedElement` は xml-emela v0.2.1 の XmlEmela、`Value` は cbor-emela v0.1.0 の CborEmela から import する。
-`src` 以下のモジュールはコアが所有する。
+利用側では `import SmithyEmelaRuntime.Protocol.Query.{Aws, Ec2}` のようにプロトコルを取り込む。
+Http、Scalar、Auth は引き続き SmithyEmelaRuntime の直下から取り込む。
 どの関数も通信、認証情報の探索、モデルの実行時ロードを行わない。
 
 ## 共通の処理順
@@ -121,7 +122,7 @@ document メンバーが定義され、任意値をすべて省略したとき�
 
 ## awsJson1_0 と awsJson1_1
 
-`src/aws_json.emel` の AwsJson で [1.0](https://smithy.io/2.0/aws/protocols/aws-json-1_0-protocol.html) と [1.1](https://smithy.io/2.0/aws/protocols/aws-json-1_1-protocol.html) を切り替える。
+`src/protocol/aws_json.emel` の AwsJson で [1.0](https://smithy.io/2.0/aws/protocols/aws-json-1_0-protocol.html) と [1.1](https://smithy.io/2.0/aws/protocols/aws-json-1_1-protocol.html) を切り替える。
 
 ```emela
 pub enum Version {
@@ -145,7 +146,7 @@ pub fn headers(version: Version, service: String, operation: String, query_compa
 
 ## restXml
 
-`src/rest_xml.emel` の RestXml は [restXml](https://smithy.io/2.0/aws/protocols/aws-restxml-protocol.html) の包絡と要素の選択を担当する。
+`src/protocol/rest_xml.emel` の RestXml は [restXml](https://smithy.io/2.0/aws/protocols/aws-restxml-protocol.html) の包絡と要素の選択を担当する。
 
 ```emela
 pub fn children(parent: ResolvedElement, local: String, uri: Option[String]) -> List[ResolvedElement]
@@ -174,7 +175,7 @@ pub fn error_code(element: ResolvedElement) -> Option[String]
 
 ## awsQuery と ec2Query
 
-`src/query.emel` の Query で [AWS Query](https://smithy.io/2.0/aws/protocols/aws-query-protocol.html) と [EC2 Query](https://smithy.io/2.0/aws/protocols/aws-ec2-query-protocol.html) を扱う。
+`src/protocol/query.emel` の Query で [AWS Query](https://smithy.io/2.0/aws/protocols/aws-query-protocol.html) と [EC2 Query](https://smithy.io/2.0/aws/protocols/aws-ec2-query-protocol.html) を扱う。
 
 ```emela
 pub enum Style {
@@ -214,7 +215,7 @@ pub fn error_element(style: Style, root: ResolvedElement) -> Option[ResolvedElem
 
 ## rpcv2Cbor
 
-`src/rpc_v2_cbor.emel` の RpcV2Cbor は [RPC v2 CBOR](https://smithy.io/2.0/additional-specs/protocols/smithy-rpc-v2-cbor.html) を扱う。
+`src/protocol/rpc_v2_cbor.emel` の RpcV2Cbor は [RPC v2 CBOR](https://smithy.io/2.0/additional-specs/protocols/smithy-rpc-v2-cbor.html) を扱う。
 
 ```emela
 pub error InvalidRpc

@@ -1,5 +1,5 @@
 import XmlEmela.{Limits, ResolvedText}
-import RestXml
+import Protocol.RestXml
 
 fn xml(source: String) {
   XmlEmela.parse_resolved(source, Limits(16777216, 128))

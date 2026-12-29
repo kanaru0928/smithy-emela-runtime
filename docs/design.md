@@ -5,9 +5,9 @@
 AWS の対応単位は [生成器で明示選択した非ストリーム操作](runtime.md#aws-の対象操作) とする。
 通常の blob は対象に含める。
 上流の [EmelaPlugin](https://github.com/kanaru0928/smithy-emela/blob/56cef141e077e5a043e5a57d68eb6e14416ef4a5/src/main/scala/io/github/kanaru0928/smithy/emela/EmelaPlugin.scala) はまだファイルを出力しない。
-コアには [共通エラー型](../src/lib.emel)、[Provider](../src/auth.emel)、[HTTP バインディング](../src/http.emel)、[日時と数値](../src/scalar.emel)、[restJson1 の本文変換とエラー識別](../src/rest_json1.emel) を実装した。
-[AWS JSON](../src/aws_json.emel) のヘッダー生成、[Query](../src/query.emel) のフォーム符号化、[RPC v2 CBOR](../src/rpc_v2_cbor.emel) のパス生成とヘッダー処理も利用できる。
-[RestXml](../src/rest_xml.emel) と Query は XML の木から結果やエラーを取り出す。
+コアには [共通エラー型](../src/lib.emel)、[Provider](../src/auth.emel)、[HTTP バインディング](../src/http.emel)、[日時と数値](../src/scalar.emel)、[restJson1 の本文変換とエラー識別](../src/protocol/rest_json1.emel) を実装した。
+[AWS JSON](../src/protocol/aws_json.emel) のヘッダー生成、[Query](../src/protocol/query.emel) のフォーム符号化、[RPC v2 CBOR](../src/protocol/rpc_v2_cbor.emel) のパス生成とヘッダー処理も利用できる。
+[RestXml](../src/protocol/rest_xml.emel) と Query は XML の木から結果やエラーを取り出す。
 RpcV2Cbor はタグ付き日時と完全なエラー ID を扱う。
 型ごとの本文変換と HTTP の送受信は生成側の責務である。
 以下は生成器とコアが満たすべき契約である。

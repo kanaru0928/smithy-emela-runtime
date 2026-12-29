@@ -1,4 +1,4 @@
-import RestJson1.{InvalidDocument}
+import Protocol.RestJson1.{InvalidDocument}
 import Std.Dynamic.{Null, Binary}
 import Std.Bytes
 import Std.Json

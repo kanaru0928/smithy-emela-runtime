@@ -4,7 +4,7 @@
 共通エラー型は [実装済み](../src/lib.emel)。
 以下のサブモジュールの宣言は関数本体を省略した Emela 0.29.2 のシグネチャである。
 コアの `src/http.emel` は利用側から `SmithyEmelaRuntime.Http` として参照する。
-他のサブモジュールも同じ規則に従う。
+restJson1 の本文変換には `SmithyEmelaRuntime.Protocol.RestJson1` を使う。
 
 ## HTTP バインディング
 
@@ -130,7 +130,7 @@ pub fn decode_float(value: Dynamic) -> Float fails InvalidScalar
 
 ## JSON とエラー識別
 
-`src/rest_json1.emel` に置く。
+`src/protocol/rest_json1.emel` に置く。
 `Bytes` は `Std.Bytes` の型を使う。
 
 ```emela

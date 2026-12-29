@@ -1,7 +1,7 @@
 import XmlEmela.{Limits, ResolvedText}
 import Std.Bytes
-import RestXml
-import Query.{Aws, Ec2, InvalidEnvelope}
+import Protocol.RestXml
+import Protocol.Query.{Aws, Ec2, InvalidEnvelope}
 
 fn xml(source: String) {
   XmlEmela.parse_resolved(source, Limits(16777216, 128))

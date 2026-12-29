@@ -7,13 +7,15 @@ Emela 0.29.2 向けの Pome で、共通エラー型と以下のモジュール�
 | --- | --- |
 | [SmithyEmelaRuntime.Http](src/http.emel) | パスラベルとクエリの符号化、接続先との結合、ヘッダーの検証と分割・連結 |
 | [SmithyEmelaRuntime.Scalar](src/scalar.emel) | 日時と浮動小数点数の変換 |
-| [SmithyEmelaRuntime.RestJson1](src/rest_json1.emel) | JSON 本文の読み書きとエラー名の抽出 |
-| [SmithyEmelaRuntime.AwsJson](src/aws_json.emel) | AWS JSON 1.0・1.1 のヘッダー生成 |
-| [SmithyEmelaRuntime.RestXml](src/rest_xml.emel) | 名前空間を指定した子要素の選択、エラー要素とコードの抽出 |
-| [SmithyEmelaRuntime.Query](src/query.emel) | AWS Query・EC2 Query のフォーム符号化、正常応答とエラーの要素選択 |
-| [SmithyEmelaRuntime.RpcV2Cbor](src/rpc_v2_cbor.emel) | RPC v2 CBOR のパスとヘッダーの生成、応答のプロトコル検査、日時変換とエラー ID の抽出 |
+| [SmithyEmelaRuntime.Protocol.RestJson1](src/protocol/rest_json1.emel) | JSON 本文の読み書きとエラー名の抽出 |
+| [SmithyEmelaRuntime.Protocol.AwsJson](src/protocol/aws_json.emel) | AWS JSON 1.0・1.1 のヘッダー生成 |
+| [SmithyEmelaRuntime.Protocol.RestXml](src/protocol/rest_xml.emel) | 名前空間を指定した子要素の選択、エラー要素とコードの抽出 |
+| [SmithyEmelaRuntime.Protocol.Query](src/protocol/query.emel) | AWS Query・EC2 Query のフォーム符号化、正常応答とエラーの要素選択 |
+| [SmithyEmelaRuntime.Protocol.RpcV2Cbor](src/protocol/rpc_v2_cbor.emel) | RPC v2 CBOR のパスとヘッダーの生成、応答のプロトコル検査、日時変換とエラー ID の抽出 |
 | [SmithyEmelaRuntime.Auth](src/auth.emel) | 固定値、環境変数、独自関数から認証情報を取得する Provider |
 
+プロトコル固有のモジュールは `import SmithyEmelaRuntime.Protocol.RestJson1` のように取り込みます。
+`Internal` 配下のモジュールは実装用で、互換性の保証対象外です。
 共通エラー型は `import SmithyEmelaRuntime.{ClientError, ClientErrorKind}` で取り込めます。
 
 リポジトリのルートで `emela pome install` を実行して依存を取得します。

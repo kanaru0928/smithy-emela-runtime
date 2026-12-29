@@ -1,5 +1,5 @@
-import AwsJson.{Json10, Json11}
-import RestJson1
+import Protocol.AwsJson.{Json10, Json11}
+import Protocol.RestJson1
 import Std.Bytes
 import Std.Dynamic.{Fields}
 import Std.Map

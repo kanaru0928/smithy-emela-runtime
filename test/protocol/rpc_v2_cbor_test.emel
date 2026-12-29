@@ -2,7 +2,7 @@ import CborEmela.{Tagged, Integer, Single, Double, Text, ObjectValue}
 import Std.Bytes
 import Std.Instant
 import Scalar.{EpochSeconds}
-import RpcV2Cbor.{InvalidRpc}
+import Protocol.RpcV2Cbor.{InvalidRpc}
 
 @test
 fn rpc_request() {
