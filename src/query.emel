@@ -1,0 +1,44 @@
+import RestXml
+import XmlEmela.{ResolvedElement}
+import Http
+import Std.Bytes.{Bytes}
+import Std.Map
+
+pub fn encode_form(action: String, version: String, fields: List[(String, String)]) -> Bytes {
+  pairs = [("Action", action), ("Version", version), ..fields]
+  Http.encode_query("", List.map(pairs, |(key, value)| (key, [value])), Map.empty())
+    |> Bytes.encode_utf8
+}
+
+pub enum Style {
+  Aws
+  Ec2
+}
+
+pub error InvalidEnvelope
+
+pub fn result(style: Style, operation: String, root: ResolvedElement) -> ResolvedElement
+  fails InvalidEnvelope {
+  if root.name.local != "#{operation}Response" { fail InvalidEnvelope }
+  style match {
+    Aws -> RestXml.children(root, "#{operation}Result", None) match {
+      [element] -> element
+      _         -> fail InvalidEnvelope
+    }
+    Ec2 -> root
+  }
+}
+
+pub fn error_element(style: Style, root: ResolvedElement) -> Option[ResolvedElement] {
+  style match {
+    Aws -> RestXml.error_element(root, False)
+    Ec2 where root.name.local == "Response" -> RestXml.children(root, "Errors", None) match {
+      [errors] -> RestXml.children(errors, "Error", None) match {
+        [element] -> Some(element)
+        _         -> None
+      }
+      _ -> None
+    }
+    Ec2 -> None
+  }
+}

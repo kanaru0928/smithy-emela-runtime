@@ -1,5 +1,6 @@
 import XmlEmela.{Limits, ResolvedText}
 import RestXml
+import Query.{Aws, Ec2, InvalidEnvelope}
 
 fn xml(source: String) {
   XmlEmela.parse_resolved(source, Limits(16777216, 128))
@@ -41,4 +42,51 @@ fn rest_error_envelopes() {
   )
   multiple = xml("<ErrorResponse><Error/><Error/></ErrorResponse>")
   assert Option.is_none(RestXml.error_element(multiple, False))
+}
+
+@test
+fn query_results() {
+  aws = xml(
+    "<GreetingWithErrorsResponse xmlns='https://example.com/'><GreetingWithErrorsResult><greeting>Hello</greeting></GreetingWithErrorsResult><ResponseMetadata/></GreetingWithErrorsResponse>",
+  )
+  ec2 = xml(
+    "<GreetingWithErrorsResponse xmlns='https://example.com/'><greeting>Hello</greeting><requestId>requestid</requestId></GreetingWithErrorsResponse>",
+  )
+  List.each([(Aws, aws), (Ec2, ec2)], |(style, root)| {
+    result = Query.result(style, "GreetingWithErrors", root)
+    RestXml.children(result, "greeting", Some("https://example.com/")) match {
+      [greeting] -> greeting.children match {
+        [ResolvedText(text)] -> assert text == "Hello"
+        _                    -> panic("missing text")
+      }
+      _ -> panic("missing greeting")
+    }
+  })
+  List.each(
+    ["<Other/>", "<OpResponse/>", "<OpResponse><OpResult/><OpResult/></OpResponse>"],
+    |source| {
+      assert (Query.result(Aws, "Op", xml(source)).name.local escape { InvalidEnvelope -> "" })
+        == ""
+    },
+  )
+  assert (Query.result(Ec2, "Other", ec2).name.local escape { InvalidEnvelope -> "" }) == ""
+}
+
+@test
+fn query_error_envelopes() {
+  aws = xml(
+    "<ErrorResponse><Error><Type>Sender</Type><Code>InvalidGreeting</Code><Message>Hi</Message></Error><RequestId>foo-id</RequestId></ErrorResponse>",
+  )
+  ec2 = xml(
+    "<Response><Errors><Error><Code>InvalidGreeting</Code><Message>Hi</Message></Error></Errors><RequestID>foo-id</RequestID></Response>",
+  )
+  assert Option.and_then(RestXml.error_element(aws, False), RestXml.error_code)
+    == Some("InvalidGreeting")
+  assert Option.is_none(RestXml.error_element(aws, True))
+  assert Option.and_then(Query.error_element(Aws, aws), RestXml.error_code)
+    == Some("InvalidGreeting")
+  assert Option.and_then(Query.error_element(Ec2, ec2), RestXml.error_code)
+    == Some("InvalidGreeting")
+  assert Option.is_none(Query.error_element(Ec2, aws))
+  assert Option.is_none(Query.error_element(Aws, ec2))
 }

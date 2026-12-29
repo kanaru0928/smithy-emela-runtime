@@ -3,6 +3,7 @@ import RestJson1
 import Std.Bytes
 import Std.Dynamic.{Fields}
 import Std.Map
+import Query
 
 @test
 fn aws_json_versions() {
@@ -33,4 +34,51 @@ fn aws_json_error_names() {
   short = RestJson1.parse_document(Bytes.encode_utf8("{\"__type\":\"InvalidGreeting\"}"))
   assert RestJson1.error_code(None, Some(full)) == Some("InvalidGreeting")
   assert RestJson1.error_code(None, Some(short)) == Some("InvalidGreeting")
+}
+
+@test
+fn form_fields() {
+  body = Query.encode_form(
+    "Find",
+    "2020-01-01",
+    [("L.member.1", "a +b"), ("L.member.2", "本"), ("a&b", "="), ("Empty", "")],
+  )
+  assert Bytes.decode_utf8(body)
+    == Some(
+      "Action=Find&Version=2020-01-01&L.member.1=a%20%2Bb&L.member.2=%E6%9C%AC&a%26b=%3D&Empty=",
+    )
+  assert Bytes.decode_utf8(Query.encode_form("List", "1", [])) == Some("Action=List&Version=1")
+}
+
+# Smithy 1.75.1 QueryLists / Ec2Lists
+@test
+fn query_list_forms() {
+  assert Query.encode_form(
+    "QueryLists",
+    "2020-01-08",
+    [
+      ("ListArg.member.1", "foo"),
+      ("ListArg.member.2", "bar"),
+      ("ListArg.member.3", "baz"),
+      ("ComplexListArg.member.1.hi", "hello"),
+      ("ComplexListArg.member.2.hi", "hola"),
+    ],
+  )
+    == Bytes.encode_utf8(
+      "Action=QueryLists&Version=2020-01-08&ListArg.member.1=foo&ListArg.member.2=bar&ListArg.member.3=baz&ComplexListArg.member.1.hi=hello&ComplexListArg.member.2.hi=hola",
+    )
+  assert Query.encode_form(
+    "QueryLists",
+    "2020-01-08",
+    [
+      ("ListArg.1", "foo"),
+      ("ListArg.2", "bar"),
+      ("ListArg.3", "baz"),
+      ("ComplexListArg.1.Hi", "hello"),
+      ("ComplexListArg.2.Hi", "hola"),
+    ],
+  )
+    == Bytes.encode_utf8(
+      "Action=QueryLists&Version=2020-01-08&ListArg.1=foo&ListArg.2=bar&ListArg.3=baz&ComplexListArg.1.Hi=hello&ComplexListArg.2.Hi=hola",
+    )
 }
