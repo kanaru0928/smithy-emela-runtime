@@ -1,0 +1,27 @@
+import XmlEmela.{ResolvedElement, ResolvedChild}
+
+pub fn children(
+  parent: ResolvedElement,
+  local: String,
+  uri: Option[String],
+) -> List[ResolvedElement] {
+  List.filter_map(
+    parent.children,
+    |node| node match {
+      ResolvedChild(child) where child.name.local == local
+        && (uri == None || uri == Some(child.name.uri)) -> Some(child)
+      _ -> None
+    },
+  )
+}
+
+pub fn single_child(parent: ResolvedElement, local: String) -> Option[ResolvedElement] {
+  children(parent, local, None) match {
+    [element] -> Some(element)
+    _         -> None
+  }
+}
+
+pub fn wrapped_error(root: ResolvedElement) -> Option[ResolvedElement] {
+  if root.name.local == "ErrorResponse" { single_child(root, "Error") } else { None }
+}

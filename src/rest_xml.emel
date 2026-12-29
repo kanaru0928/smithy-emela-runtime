@@ -1,36 +1,25 @@
-import XmlEmela.{ResolvedElement, ResolvedChild, ResolvedText}
+import Internal.Xml
+import XmlEmela.{ResolvedElement, ResolvedText}
 
 pub fn children(
   parent: ResolvedElement,
   local: String,
   uri: Option[String],
 ) -> List[ResolvedElement] {
-  List.filter_map(
-    parent.children,
-    |node| node match {
-      ResolvedChild(child) where child.name.local == local
-        && (uri == None || uri == Some(child.name.uri)) -> Some(child)
-      _ -> None
-    },
-  )
+  Xml.children(parent, local, uri)
 }
 
 pub fn error_element(root: ResolvedElement, no_wrapping: Bool) -> Option[ResolvedElement] {
   if no_wrapping {
     if root.name.local == "Error" { Some(root) } else { None }
-  } else if root.name.local == "ErrorResponse" {
-    children(root, "Error", None) match {
-      [element] -> Some(element)
-      _         -> None
-    }
   } else {
-    None
+    Xml.wrapped_error(root)
   }
 }
 
 pub fn error_code(element: ResolvedElement) -> Option[String] {
-  children(element, "Code", None) match {
-    [code] -> {
+  Xml.single_child(element, "Code") match {
+    Some(code) -> {
       # コメントや CDATA の境界でテキストが複数のノードに分かれる。
       parts = List.filter_map(
         code.children,

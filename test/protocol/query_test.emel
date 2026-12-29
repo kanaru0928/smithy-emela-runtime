@@ -100,3 +100,13 @@ fn query_error_envelopes() {
   assert Option.is_none(Query.error_element(Ec2, aws))
   assert Option.is_none(Query.error_element(Aws, ec2))
 }
+
+@test
+fn ambiguous_error_envelopes() {
+  List.each(["<Errors/><Errors><Error/></Errors>", "<Errors><Error/><Error/></Errors>"], |body| {
+    assert Option.is_none(Query.error_element(Ec2, xml("<Response>#{body}</Response>")))
+  })
+  assert Option.is_none(
+    Query.error_element(Aws, xml("<ErrorResponse><Error/><Error/></ErrorResponse>")),
+  )
+}

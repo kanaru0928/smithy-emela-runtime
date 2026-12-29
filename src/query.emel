@@ -1,4 +1,4 @@
-import RestXml
+import Internal.Xml
 import XmlEmela.{ResolvedElement}
 import Http
 import Std.Bytes.{Bytes}
@@ -21,24 +21,16 @@ pub fn result(style: Style, operation: String, root: ResolvedElement) -> Resolve
   fails InvalidEnvelope {
   if root.name.local != "#{operation}Response" { fail InvalidEnvelope }
   style match {
-    Aws -> RestXml.children(root, "#{operation}Result", None) match {
-      [element] -> element
-      _         -> fail InvalidEnvelope
-    }
+    Aws -> Option.or_fail(Xml.single_child(root, "#{operation}Result"), InvalidEnvelope)
     Ec2 -> root
   }
 }
 
 pub fn error_element(style: Style, root: ResolvedElement) -> Option[ResolvedElement] {
   style match {
-    Aws -> RestXml.error_element(root, False)
-    Ec2 where root.name.local == "Response" -> RestXml.children(root, "Errors", None) match {
-      [errors] -> RestXml.children(errors, "Error", None) match {
-        [element] -> Some(element)
-        _         -> None
-      }
-      _ -> None
-    }
+    Aws -> Xml.wrapped_error(root)
+    Ec2 where root.name.local == "Response" -> Xml.single_child(root, "Errors")
+      |> Option.and_then(|errors| Xml.single_child(errors, "Error"))
     Ec2 -> None
   }
 }
