@@ -1,0 +1,37 @@
+import Std.Bytes.{Bytes}
+import Std.Dynamic.{Dynamic, Fields, Text}
+import Std.Map
+import Std.Json
+
+pub error InvalidDocument
+
+pub fn parse_document(body: Bytes) -> Dynamic fails InvalidDocument {
+  text = Option.or_fail(Bytes.decode_utf8(body), InvalidDocument)
+  Json.parse(text) escape { _ -> fail InvalidDocument }
+}
+
+pub fn encode_document(value: Dynamic) -> Bytes fails InvalidDocument {
+  Bytes.encode_utf8(Json.to_string(value))
+}
+
+fn field(document: Option[Dynamic], key: String) -> Option[String] {
+  document match {
+    Some(Fields(fields)) -> Map.get(fields, key) match {
+      Some(Text(value)) -> Some(value)
+      _                 -> None
+    }
+    _ -> None
+  }
+}
+
+pub fn error_code(header: Option[String], document: Option[Dynamic]) -> Option[String] {
+  candidates = [header, field(document, "__type"), field(document, "code")]
+  raw = candidates
+    |> List.filter_map(|candidate| candidate)
+    |> List.find(|s| s != "")
+    |> Option.or("")
+  name = Option.or(List.head(String.split(raw, ":")), "")
+  parts = String.split(name, "#")
+  normalized = if List.length(parts) == 1 { name } else { String.join(List.tail(parts), "#") }
+  if normalized == "" { None } else { Some(normalized) }
+}
