@@ -1,0 +1,98 @@
+import CborEmela.{Value, Tagged, Integer, Single, Double, ObjectValue, Text}
+import Std.Instant.{Instant}
+import Scalar.{EpochSeconds}
+
+pub error InvalidRpc
+
+const PROTOCOL: String = "rpc-v2-cbor"
+const MEDIA_TYPE: String = "application/cbor"
+
+pub fn path(service: String, operation: String) -> String {
+  "/service/#{service}/operation/#{operation}"
+}
+
+pub fn headers(has_input: Bool, query_compatible: Bool) -> List[(String, String)] {
+  query = if query_compatible { [("X-Amzn-Query-Mode", "true")] } else { [] }
+  extra = if has_input { [("Content-Type", MEDIA_TYPE), ..query] } else { query }
+  [("Smithy-Protocol", PROTOCOL), ("Accept", MEDIA_TYPE), ..extra]
+}
+
+pub fn check_protocol(protocol: Option[String]) -> () fails InvalidRpc {
+  if protocol != Some(PROTOCOL) { fail InvalidRpc }
+}
+
+fn seconds(value: Instant) -> Float fails InvalidRpc {
+  Float.parse(Scalar.format_timestamp(value, EpochSeconds)) escape { _ -> fail InvalidRpc }
+}
+
+fn from_seconds(value: Float) -> Instant fails InvalidRpc {
+  Scalar.parse_timestamp(Float.to_string(value), EpochSeconds) escape { _ -> fail InvalidRpc }
+}
+
+pub fn timestamp(value: Instant) -> Value fails InvalidRpc {
+  ms = Instant.to_unix_milliseconds(value)
+  scale = Int64.from_int(1000)
+  if ms % scale == Int64.from_int(0) {
+    Tagged(1, Integer(ms / scale))
+  } else {
+    number = seconds(value)
+    if Instant.to_unix_milliseconds(from_seconds(number)) != ms { fail InvalidRpc }
+    Tagged(1, Double(number))
+  }
+}
+
+fn from_single(value: Float) -> Instant fails InvalidRpc {
+  # binary32 は 2^23 秒以上では整数しか表現できない。
+  if Float.is_nan(value) || Float.abs(value) >= 8388608.0 {
+    from_seconds(value)
+  } else {
+    whole = Float.truncate(value)
+    fraction = Float.round((value - Float.from_int(whole)) * 1000.0)
+    ms = Int64.from_int(whole) * Int64.from_int(1000) + Int64.from_int(fraction)
+    instant = Instant.from_unix_milliseconds(ms)
+    # ミリ秒に丸めても同じ binary32 に戻ることを確認する。
+    original = CborEmela.encode(Single(value), 5, 1) escape { _ -> fail InvalidRpc }
+    restored = CborEmela.encode(Single(seconds(instant)), 5, 1) escape { _ -> fail InvalidRpc }
+    if value != 0.0 && original != restored { fail InvalidRpc }
+    instant
+  }
+}
+
+pub fn read_timestamp(value: Value) -> Instant fails InvalidRpc {
+  value match {
+    Tagged(1, Integer(n)) -> Scalar.parse_timestamp(Int64.to_string(n), EpochSeconds) escape {
+      _ -> fail InvalidRpc
+    }
+    Tagged(1, Double(n)) -> from_seconds(n)
+    Tagged(1, Single(n)) -> from_single(n)
+    _                    -> fail InvalidRpc
+  }
+}
+
+fn letter(c: Int) {
+  (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+}
+
+fn identifier(name: String) {
+  chars = String.code_points(name)
+  List.all(chars, |c| letter(c) || (c >= 48 && c <= 57) || c == 95)
+    && (chars match {
+      [95, ..rest] -> List.any(rest, |c| c != 95)
+      [first, ..]  -> letter(first)
+      []           -> False
+    })
+}
+
+pub fn error_id(value: Value) -> Option[String] {
+  value match {
+    ObjectValue(fields) -> List.filter(fields, |(key, _)| key == "__type") match {
+      [(_, Text(id))] -> String.split(id, "#") match {
+        [namespace, name] where identifier(name)
+          && List.all(String.split(namespace, "."), identifier) -> Some(id)
+        _ -> None
+      }
+      _ -> None
+    }
+    _ -> None
+  }
+}

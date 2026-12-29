@@ -1,0 +1,115 @@
+import CborEmela.{Tagged, Integer, Single, Double, Text, ObjectValue}
+import Std.Bytes
+import Std.Instant
+import Scalar.{EpochSeconds}
+import RpcV2Cbor.{InvalidRpc}
+
+@test
+fn rpc_request() {
+  assert RpcV2Cbor.path("RpcV2Protocol", "NoInputOutput")
+    == "/service/RpcV2Protocol/operation/NoInputOutput"
+  assert RpcV2Cbor.headers(False, False)
+    == [("Smithy-Protocol", "rpc-v2-cbor"), ("Accept", "application/cbor")]
+  assert RpcV2Cbor.headers(True, True)
+    == [
+      ("Smithy-Protocol", "rpc-v2-cbor"),
+      ("Accept", "application/cbor"),
+      ("Content-Type", "application/cbor"),
+      ("X-Amzn-Query-Mode", "true"),
+    ]
+}
+
+@test
+fn rpc_response_protocol() {
+  RpcV2Cbor.check_protocol(Some("rpc-v2-cbor"))
+  List.each([None, Some(""), Some("rpc-v2-json")], |value| {
+    assert (Some(RpcV2Cbor.check_protocol(value)) escape { InvalidRpc -> None }) == None
+  })
+}
+
+@test
+fn rpc_error_shapes() {
+  # Smithy 1.75.1 RpcV2CborInvalidGreetingError
+  raw = Option.or_fail(
+    Bytes.from_base64(
+      "v2ZfX3R5cGV4LnNtaXRoeS5wcm90b2NvbHRlc3RzLnJwY3YyQ2JvciNJbnZhbGlkR3JlZXRpbmdnTWVzc2FnZWJIaf8=",
+    ),
+    InvalidRpc,
+  )
+  assert RpcV2Cbor.error_id(CborEmela.parse(raw, 1024, 2))
+    == Some("smithy.protocoltests.rpcv2Cbor#InvalidGreeting")
+  List.each(
+    [
+      "Unknown",
+      "#Unknown",
+      "ns#",
+      "a..b#Error",
+      "a#b#c",
+      "_#Error",
+      "a#2Bad",
+      "a#E$member",
+      "a#E:detail",
+    ],
+    |id| {
+      assert RpcV2Cbor.error_id(ObjectValue([("__type", Text(id))])) == None
+    },
+  )
+  valid = Text("a.b#_1")
+  assert RpcV2Cbor.error_id(ObjectValue([("code", valid)])) == None
+  assert RpcV2Cbor.error_id(ObjectValue([("__type", valid), ("__type", valid)])) == None
+  assert RpcV2Cbor.error_id(ObjectValue([("__type", valid)])) == Some("a.b#_1")
+}
+
+@test
+fn rpc_timestamps() {
+  List.each(
+    [
+      ("c101", "1"),
+      ("c120", "-1"),
+      ("c1f93d00", "1.25"),
+      ("c1fa3dcccccd", "0.1"),
+      ("c1fbbff4000000000000", "-1.25"),
+    ],
+    |(hex, expected)| {
+      input = CborEmela.parse(Bytes.hex(hex), 10, 2)
+      instant = RpcV2Cbor.read_timestamp(input)
+      assert Scalar.format_timestamp(instant, EpochSeconds) == expected
+    },
+  )
+  List.each(
+    [
+      ("0", "c100"),
+      ("-1", "c120"),
+      ("1.25", "c1fb3ff4000000000000"),
+      ("0.001", "c1fb3f50624dd2f1a9fc"),
+    ],
+    |(input, hex)| {
+      tagged = RpcV2Cbor.timestamp(Scalar.parse_timestamp(input, EpochSeconds))
+      assert CborEmela.encode(tagged, 10, 2) == Bytes.hex(hex)
+    },
+  )
+}
+
+@test
+fn rpc_rejects_invalid_time() {
+  List.each(
+    [
+      Integer(1),
+      Tagged(0, Integer(1)),
+      Tagged(1, Text("1")),
+      Tagged(1, Double(0.0001)),
+      Tagged(1, Single(0.0001)),
+      Tagged(1, Double(Float.parse("NaN"))),
+      Tagged(1, Single(Float.parse("Infinity"))),
+      CborEmela.parse(Bytes.hex("c11b7fffffffffffffff"), 10, 2),
+    ],
+    |input| {
+      assert (Some(Instant.to_unix_milliseconds(RpcV2Cbor.read_timestamp(input))) escape {
+        InvalidRpc -> None
+      })
+        == None
+    },
+  )
+  max = Scalar.parse_timestamp("9223372036854775.807", EpochSeconds)
+  assert (Some(RpcV2Cbor.timestamp(max)) escape { InvalidRpc -> None }) == None
+}
