@@ -1,0 +1,52 @@
+import Std.Bytes
+
+pub fn alnum(n: Int) {
+  (n >= 65 && n <= 90) || (n >= 97 && n <= 122) || (n >= 48 && n <= 57)
+}
+
+pub fn char(n: Int) {
+  Option.or(String.from_code_point(n), "")
+}
+
+fn hex(n: Int) {
+  if n < 10 { char(48 + n) } else { char(55 + n) }
+}
+
+pub fn encode(value: String, slash: Bool) {
+  Bytes.encode_utf8(value)
+    |> Bytes.to_list
+    |> List.map(|n| {
+      if alnum(n) || String.contains("-._~", char(n)) || (slash && n == 47) {
+        char(n)
+      } else {
+        "%#{hex(n / 16)}#{hex(n % 16)}"
+      }
+    })
+    |> String.concat
+}
+
+fn unescape_bytes(input: List[Int], acc: List[Int]) -> Option[List[Int]] {
+  input match {
+    []          -> Some(List.reverse(acc))
+    [37, a, b, ..rest] -> Bytes.from_hex("#{char(a)}#{char(b)}") match {
+      Some(bytes) -> unescape_bytes(rest, [Option.or(Bytes.get(bytes, 0), 0), ..acc])
+      None        -> None
+    }
+    [37, ..]    -> None
+    [n, ..rest] -> unescape_bytes(rest, [n, ..acc])
+  }
+}
+
+pub fn fixed_key(pair: String) {
+  key = Option.or(List.head(String.split(pair, "=")), "")
+  unescape_bytes(Bytes.to_list(Bytes.encode_utf8(key)), [])
+    |> Option.and_then(Bytes.from_list)
+    |> Option.and_then(Bytes.decode_utf8)
+    |> Option.or(key)
+}
+
+pub fn valid_component(value: String, allowed: String) {
+  codes = String.code_points(value)
+  List.all(codes, |n| alnum(n) || String.contains("-._~%!$&'()*+,;=#{allowed}", char(n)))
+    && unescape_bytes(codes, []) != None
+}
