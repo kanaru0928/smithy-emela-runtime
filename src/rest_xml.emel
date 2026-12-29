@@ -1,0 +1,51 @@
+import XmlEmela.{ResolvedElement, ResolvedChild, ResolvedText}
+
+pub fn children(
+  parent: ResolvedElement,
+  local: String,
+  uri: Option[String],
+) -> List[ResolvedElement] {
+  List.filter_map(
+    parent.children,
+    |node| node match {
+      ResolvedChild(child) where child.name.local == local
+        && (uri == None || uri == Some(child.name.uri)) -> Some(child)
+      _ -> None
+    },
+  )
+}
+
+pub fn error_element(root: ResolvedElement, no_wrapping: Bool) -> Option[ResolvedElement] {
+  if no_wrapping {
+    if root.name.local == "Error" { Some(root) } else { None }
+  } else if root.name.local == "ErrorResponse" {
+    children(root, "Error", None) match {
+      [element] -> Some(element)
+      _         -> None
+    }
+  } else {
+    None
+  }
+}
+
+pub fn error_code(element: ResolvedElement) -> Option[String] {
+  children(element, "Code", None) match {
+    [code] -> {
+      # コメントや CDATA の境界でテキストが複数のノードに分かれる。
+      parts = List.filter_map(
+        code.children,
+        |node| node match {
+          ResolvedText(value) -> Some(value)
+          _                   -> None
+        },
+      )
+      value = String.concat(parts)
+      if List.length(parts) == List.length(code.children) && value != "" {
+        Some(value)
+      } else {
+        None
+      }
+    }
+    _ -> None
+  }
+}
