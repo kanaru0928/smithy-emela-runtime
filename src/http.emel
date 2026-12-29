@@ -1,0 +1,290 @@
+import Std.Bytes
+import Std.Map.{Map}
+import Scalar.{HttpDate}
+
+pub error InvalidEndpoint
+pub error InvalidLabel
+pub error InvalidHeader
+pub enum LabelKind {
+  Normal
+  Greedy
+}
+
+fn alnum(n: Int) {
+  (n >= 65 && n <= 90) || (n >= 97 && n <= 122) || (n >= 48 && n <= 57)
+}
+
+fn char(n: Int) {
+  Option.or(String.from_code_point(n), "")
+}
+
+fn hex(n: Int) {
+  if n < 10 { char(48 + n) } else { char(55 + n) }
+}
+
+fn encode(value: String, slash: Bool) {
+  Bytes.encode_utf8(value)
+    |> Bytes.to_list
+    |> List.map(|n| {
+      if alnum(n) || String.contains("-._~", char(n)) || (slash && n == 47) {
+        char(n)
+      } else {
+        "%#{hex(n / 16)}#{hex(n % 16)}"
+      }
+    })
+    |> String.concat
+}
+
+pub fn encode_label(value: String, kind: LabelKind) -> String fails InvalidLabel {
+  greedy = kind match {
+    Normal -> False
+    Greedy -> True
+  }
+  parts = if greedy { String.split(value, "/") } else { [value] }
+  if value == "" || List.any(parts, |p| p == "." || p == "..") { fail InvalidLabel }
+  encode(value, greedy)
+}
+
+fn unescape_bytes(input: List[Int], acc: List[Int]) -> Option[List[Int]] {
+  input match {
+    []          -> Some(List.reverse(acc))
+    [37, a, b, ..rest] -> Bytes.from_hex("#{char(a)}#{char(b)}") match {
+      Some(bytes) -> unescape_bytes(rest, [Option.or(Bytes.get(bytes, 0), 0), ..acc])
+      None        -> None
+    }
+    [37, ..]    -> None
+    [n, ..rest] -> unescape_bytes(rest, [n, ..acc])
+  }
+}
+
+fn fixed_key(pair: String) {
+  key = Option.or(List.head(String.split(pair, "=")), "")
+  unescape_bytes(Bytes.to_list(Bytes.encode_utf8(key)), [])
+    |> Option.and_then(Bytes.from_list)
+    |> Option.and_then(Bytes.decode_utf8)
+    |> Option.or(key)
+}
+
+pub fn encode_query(
+  fixed: String,
+  explicit: List[(String, List[String])],
+  extra: Map[String, List[String]],
+) -> String {
+  prefix = if fixed == "" { [] } else { [fixed] }
+  keys = List.flat_map(prefix, |s| List.map(String.split(s, "&"), fixed_key))
+  reserved = List.append(keys, List.map(explicit, |(name, _)| name))
+  dynamic = List.filter(Map.to_list(extra), |(name, _)| !List.any(reserved, |key| key == name))
+  pairs = List.flat_map(List.append(explicit, dynamic), |(name, values)| {
+    key = encode(name, False)
+    List.map(values, |v| "#{key}=#{encode(v, False)}")
+  })
+  String.join(List.append(prefix, pairs), "&")
+}
+
+fn valid_component(value: String, allowed: String) {
+  codes = String.code_points(value)
+  List.all(codes, |n| alnum(n) || String.contains("-._~%!$&'()*+,;=#{allowed}", char(n)))
+    && unescape_bytes(codes, []) != None
+}
+
+fn valid_port(port: String) {
+  n = Int.parse(port) escape { _ -> -1 }
+  n >= 0 && n <= 65535 && List.all(String.code_points(port), |c| c >= 48 && c <= 57)
+}
+
+fn valid_ipv4(value: String) {
+  parts = String.split(value, ".")
+  List.length(parts) == 4
+    && List.all(parts, |part| {
+      n = Int.parse(part) escape { _ -> -1 }
+      n >= 0 && n <= 255 && Int.to_string(n) == part
+    })
+}
+
+fn valid_ipv6(host: String) {
+  # IPv4 形式の末尾は 16 ビットのグループ 2 個分を占める。
+  parts = String.split(host, ":")
+  last = Option.or(List.last(parts), "")
+  host = if String.contains(last, ".") && valid_ipv4(last) {
+    prefix = String.join(List.take(parts, List.length(parts) - 1), ":")
+    "#{prefix}:0:0"
+  } else {
+    host
+  }
+  halves = String.split(host, "::")
+  groups = List.flat_map(halves, |part| if part == "" { [] } else { String.split(part, ":") })
+  count = List.length(groups)
+  size_ok = (List.length(halves) == 2 && count < 8) || (List.length(halves) == 1 && count == 8)
+  size_ok
+    && List.all(groups, |g| {
+      g != ""
+        && String.length(g) <= 4
+        && List.all(String.chars(g), |c| String.contains("0123456789abcdefABCDEF", c))
+    })
+}
+
+fn valid_authority(value: String) {
+  if String.starts_with(value, "[") {
+    String.split(value, "]") match {
+      [literal, suffix] -> {
+        host = String.concat(List.tail(String.chars(literal)))
+        valid_ipv6(host)
+          && (
+            suffix == ""
+              || (String.starts_with(suffix, ":")
+                && valid_port(String.concat(List.tail(String.chars(suffix)))))
+          )
+      }
+      _ -> False
+    }
+  } else {
+    String.split(value, ":") match {
+      [host]       -> host != "" && valid_component(host, "")
+      [host, port] -> host != "" && valid_component(host, "") && valid_port(port)
+      _            -> False
+    }
+  }
+}
+
+fn strip_slashes(chars: List[String]) -> List[String] {
+  chars match {
+    ["/", ..rest] -> strip_slashes(rest)
+    _             -> chars
+  }
+}
+
+pub fn join_endpoint(endpoint: String, path: String) -> String fails InvalidEndpoint {
+  if !String.starts_with(path, "/") || !valid_component(path, "/:@") { fail InvalidEndpoint }
+  String.split(endpoint, "/") match {
+    [scheme, "", authority, ..parts] -> {
+      protocol = String.to_ascii_lowercase(scheme)
+      if protocol != "http:" && protocol != "https:" { fail InvalidEndpoint }
+      if !valid_authority(authority) || !List.all(parts, |part| valid_component(part, ":@")) {
+        fail InvalidEndpoint
+      }
+      base = String.chars(endpoint)
+        |> List.reverse
+        |> strip_slashes
+        |> List.reverse
+        |> String.concat
+      "#{base}#{path}"
+    }
+    _ -> fail InvalidEndpoint
+  }
+}
+
+fn check_value(value: String) {
+  if String.contains(value, "\r") || String.contains(value, "\n") { fail InvalidHeader }
+}
+
+pub fn validate_header(name: String, value: String) -> () fails InvalidHeader {
+  if (
+    name == ""
+      || !List.all(
+        String.code_points(name),
+        |n| alnum(n) || String.contains("!#$%&'*+-.^_`|~", char(n)),
+      )
+  ) {
+    fail InvalidHeader
+  }
+  check_value(value)
+}
+
+pub fn header_values(headers: List[(String, String)], name: String) -> List[String]
+  fails InvalidHeader {
+  validate_header(name, "")
+  key = String.to_ascii_lowercase(name)
+  List.filter_map(headers, |(k, v)| {
+    if String.to_ascii_lowercase(k) == key {
+      check_value(v)
+      Some(v)
+    } else {
+      None
+    }
+  })
+}
+
+fn whitespace(c: String) { c == " " || c == "\t" }
+
+fn trim_left(chars: List[String]) -> List[String] {
+  chars match {
+    [c, ..rest] where whitespace(c) -> trim_left(rest)
+    _                               -> chars
+  }
+}
+
+fn trim(value: String) {
+  String.chars(value) |> trim_left |> List.reverse |> trim_left |> List.reverse |> String.concat
+}
+
+pub fn join_values(values: List[String]) -> String fails InvalidHeader {
+  List.map(values, |v| {
+    check_value(v)
+    if String.contains(v, ",") || String.contains(v, "\"") || trim(v) != v || v == "" {
+      escaped = String.split(v, "\\")
+        |> String.join("\\\\")
+        |> String.split("\"")
+        |> String.join("\\\"")
+      "\"#{escaped}\""
+    } else {
+      v
+    }
+  }) |> String.join(", ")
+}
+
+fn split(
+  chars: List[String],
+  quoted: Bool,
+  current: List[String],
+  values: List[String],
+) -> List[String] fails InvalidHeader {
+  chars match {
+    [] where quoted -> fail InvalidHeader
+    []              -> List.reverse([String.concat(List.reverse(trim_left(current))), ..values])
+    ["\\", c, ..rest] where quoted -> split(rest, True, [c, ..current], values)
+    ["\"", ..rest] where quoted -> {
+      trim_left(rest) match {
+        [] -> List.reverse([String.concat(List.reverse(current)), ..values])
+        [",", ..more] -> split(
+          trim_left(more),
+          False,
+          [],
+          [String.concat(List.reverse(current)), ..values],
+        )
+        _  -> fail InvalidHeader
+      }
+    }
+    ["\"", ..rest] where List.is_empty(current) -> split(rest, True, [], values)
+    ["\"", ..]      -> fail InvalidHeader
+    [",", ..rest] where !quoted -> split(
+      trim_left(rest),
+      False,
+      [],
+      [String.concat(List.reverse(trim_left(current))), ..values],
+    )
+    [c, ..rest]     -> split(rest, quoted, [c, ..current], values)
+  }
+}
+
+pub fn split_values(value: String) -> List[String] fails InvalidHeader {
+  check_value(value)
+  # 結合文字が区切り文字と同じ書記素になっても、カンマは独立して扱う。
+  chars = trim_left(List.map(String.code_points(value), char))
+  if List.is_empty(chars) { [] } else { split(chars, False, [], []) }
+}
+
+fn dates(parts: List[String], acc: List[String]) -> List[String] fails InvalidHeader {
+  parts match {
+    [] -> List.reverse(acc)
+    [weekday, date, ..rest] -> {
+      value = trim("#{weekday},#{date}")
+      _ = Scalar.parse_timestamp(value, HttpDate) escape { _ -> fail InvalidHeader }
+      dates(rest, [value, ..acc])
+    }
+    _  -> fail InvalidHeader
+  }
+}
+
+pub fn split_dates(value: String) -> List[String] fails InvalidHeader {
+  dates(String.split(value, ","), [])
+}
